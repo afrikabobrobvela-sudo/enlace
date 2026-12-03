@@ -342,19 +342,23 @@ document.addEventListener('click', (e) => {
   dirty = true;
 });
 
+const ORDINARY_VALUE = '__ordinario';
+
 /** ¿Cuenta en la calificación? Solo con categorías: la evaluación entra a una categoría con su valor en puntos. */
 function quizGradeHtml(grade, editingId = null) {
   const settings = gradingSettings();
   const cats = settings.scheme === 'categories' ? settings.categories.filter((c) => c.source !== 'attendance') : [];
   if (!cats.length) {
-    return `<fieldset class="quiz-settings"><legend>Calificación</legend><p class="muted">Para que esta evaluación cuente en el promedio, organiza la calificación del curso por categorías (Calificaciones → Administrar calificaciones). Mientras tanto, sus resultados se ven aquí y en «Mis calificaciones» sin sumarse.</p></fieldset>`;
+    return `<fieldset class="quiz-settings"><legend>Calificación</legend><label>Tipo de evaluación<select name="gradeReplaces"><option value="">Evaluación normal</option><option value="${ORDINARY_VALUE}" ${grade?.ordinary ? 'selected' : ''}>Examen ordinario (columna aparte junto a la calificación final)</option></select></label><input type="hidden" name="gradePolicy" value="${esc(grade?.policy || 'best')}"><p class="muted">Para que esta evaluación cuente en el promedio, organiza la calificación del curso por categorías (Calificaciones → Administrar calificaciones). Mientras tanto, sus resultados se ven aquí y en «Mis calificaciones» sin sumarse.</p></fieldset>`;
   }
   const policy = grade?.policy || 'best';
   // 12.109: segunda oportunidad de otra evaluación: en la original cuenta la mejor de las dos.
   const originals = records('quiz').filter((q) => q.id !== editingId && !q.data.grade?.replaces);
-  const replaces = `<label>Es segunda oportunidad de<select name="gradeReplaces"><option value="">No (evaluación normal)</option>${originals
-    .map((q) => `<option value="${esc(q.id)}" ${grade?.replaces === q.id ? 'selected' : ''}>${esc(q.data.title)}</option>`)
-    .join('')}</select><small class="muted">No cuenta aparte: en la evaluación original se toma la mejor calificación de las dos (quien no la presente conserva la original). La categoría y los puntos son los de la original.</small></label>`;
+  // 12.117: examen ordinario: no entra al promedio; va en su propia columna junto a la calificación final.
+  const replaces = `<label>Tipo de evaluación<select name="gradeReplaces"><option value="">Evaluación normal</option><option value="${ORDINARY_VALUE}" ${grade?.ordinary ? 'selected' : ''}>Examen ordinario (columna aparte junto a la calificación final)</option>${originals
+    .filter((q) => !q.data.grade?.ordinary)
+    .map((q) => `<option value="${esc(q.id)}" ${grade?.replaces === q.id ? 'selected' : ''}>Segunda oportunidad de «${esc(q.data.title)}»</option>`)
+    .join('')}</select><small class="muted">Segunda oportunidad: no cuenta aparte; en la evaluación original se toma la mejor calificación de las dos (quien no la presente conserva la original). Examen ordinario: no entra al promedio; su calificación sale en la columna «Ordinario» del libro, a lado de la calificación final. Para que solo lo vean quienes reprobaron, agrega la condición «Calificación final menor que…».</small></label>`;
   return `<fieldset class="quiz-settings"><legend>Calificación</legend>${replaces}<div class="quiz-grid">
     <label>Cuenta en la calificación<select name="gradeCategory">${gradebookCategoryOptions(grade?.category, 'No cuenta (solo práctica)')}</select></label>
     <label>Valor dentro de la categoría (puntos)<input name="gradePoints" type="number" min="0.1" max="1000" step="0.1" value="${esc(grade?.points ?? 10)}"></label>
@@ -423,7 +427,9 @@ function quizModal(old) {
           visible: f.get('visible') === 'on',
           publishAt: iso(f.get('publishAt')),
           sections: courseSections().length ? readQuizSections(f) : [],
-          grade: f.get('gradeReplaces')
+          grade: f.get('gradeReplaces') === ORDINARY_VALUE
+            ? { ordinary: true, policy: f.get('gradePolicy') || 'best' }
+            : f.get('gradeReplaces')
             ? { replaces: String(f.get('gradeReplaces')) }
             : f.get('gradeCategory')
               ? { category: f.get('gradeCategory'), points: Number(f.get('gradePoints')), policy: f.get('gradePolicy') }

@@ -13,11 +13,16 @@ export const CONDITION_TYPES = {
   task_grade: 'task',
   quiz_done: 'quiz',
   quiz_score: 'quiz',
+  // 12.117: «su calificación final es menor que …» (para el examen ordinario). La final se calcula en el navegador,
+  // así que el editor manda la lista de alumnos que la cumplen al guardar (`members`, con su fecha `at`); el docente
+  // la actualiza desde la página de la evaluación. Aquí solo se valida y se revisa la pertenencia.
+  final_below: null,
 };
+const MAX_FINAL_MEMBERS = 2000;
 /** Elementos de aula_records que pueden llevar condiciones (además de las actividades). */
 export const CONDITION_KINDS = ['module', 'material', 'forum', 'quiz'];
 const MAX_CONDITIONS = 10;
-const WITH_VALUE = ['task_grade', 'quiz_score'];
+const WITH_VALUE = ['task_grade', 'quiz_score', 'final_below'];
 
 /** Valida las condiciones que manda el editor. Devuelve null si no hay ninguna. */
 export async function conditionsField(db, course, input, selfId = null) {
@@ -29,7 +34,15 @@ export async function conditionsField(db, course, input, selfId = null) {
   const mode = input.mode === 'any' ? 'any' : 'all';
   const clean = items.map((x) => {
     const type = String(x?.type ?? '');
-    if (!CONDITION_TYPES[type]) fail('Tipo de condición no válido.');
+    if (!(type in CONDITION_TYPES)) fail('Tipo de condición no válido.');
+    if (type === 'final_below') {
+      const value = Number(x.value);
+      if (!Number.isFinite(value) || value <= 0 || value > 10) fail('La calificación final de una condición va de 0 a 10.');
+      const members = Array.isArray(x.members) ? [...new Set(x.members.map(String))] : [];
+      if (members.length > MAX_FINAL_MEMBERS) fail('Demasiados alumnos en la condición.');
+      const at = typeof x.at === 'string' && !Number.isNaN(Date.parse(x.at)) ? new Date(x.at).toISOString() : new Date().toISOString();
+      return { type, target: '', value: Math.round(value * 100) / 100, members, at };
+    }
     const target = String(x?.target ?? '');
     if (!target) fail('Elige el elemento de cada condición.');
     if (target === selfId) fail('Una condición no puede depender del mismo elemento.');
@@ -51,7 +64,15 @@ export async function conditionsField(db, course, input, selfId = null) {
     JSON.stringify([...new Set(clean.map((x) => x.target))]),
   );
   const kinds = new Map(found.map((r) => [r.id, r.kind]));
-  for (const x of clean) if (kinds.get(x.target) !== CONDITION_TYPES[x.type]) fail('Uno de los elementos de las condiciones ya no existe. Revísalas.');
+  for (const x of clean) if (x.type !== 'final_below' && kinds.get(x.target) !== CONDITION_TYPES[x.type]) fail('Uno de los elementos de las condiciones ya no existe. Revísalas.');
+  // Los alumnos de «calificación final menor que…» deben ser alumnos de este curso (los demás se descartan).
+  const listed = [...new Set(clean.flatMap((x) => x.members || []))];
+  if (listed.length) {
+    const students = new Set(
+      (await all(db, "SELECT id FROM aula_members WHERE course=? AND role='student' AND id IN (SELECT value FROM json_each(?))", course, JSON.stringify(listed))).map((r) => r.id),
+    );
+    for (const x of clean) if (x.members) x.members = x.members.filter((id) => students.has(id));
+  }
   return { mode, items: clean };
 }
 
@@ -69,6 +90,7 @@ function metSql(a, member) {
     WHEN 'task_grade' THEN EXISTS (SELECT 1 FROM aula_submissions ${a}s WHERE ${a}s.member=${member} AND ${a}s.task=${target} AND ${a}s.published=1 AND ${a}s.grade>=${value})
     WHEN 'quiz_done' THEN EXISTS (SELECT 1 FROM aula_attempts ${a}t WHERE ${a}t.quiz=${target} AND ${a}t.user_id=${who})
     WHEN 'quiz_score' THEN EXISTS (SELECT 1 FROM aula_attempts ${a}t WHERE ${a}t.quiz=${target} AND ${a}t.user_id=${who} AND ${a}t.score>=${value})
+    WHEN 'final_below' THEN EXISTS (SELECT 1 FROM json_each(${a}.value,'$.members') ${a}f WHERE ${a}f.value=${member})
     ELSE 0 END`;
 }
 
@@ -91,7 +113,7 @@ export const recordConditionsSql = (r, member, alias) => conditionsSql(`json_ext
  * completados, actividades entregadas, calificaciones publicadas y mejor puntaje de cada evaluación.
  */
 export function studentFacts(progress, records, memberId) {
-  const facts = { opened: new Set(), completed: new Set(), submitted: new Set(), grades: new Map(), scores: new Map() };
+  const facts = { member: memberId, opened: new Set(), completed: new Set(), submitted: new Set(), grades: new Map(), scores: new Map() };
   for (const p of progress) {
     if (p.member !== memberId) continue;
     if (p.opened_at) facts.opened.add(p.record);
@@ -127,6 +149,8 @@ export function conditionsMet(conditions, facts) {
         return facts.scores.has(x.target);
       case 'quiz_score':
         return (facts.scores.get(x.target) ?? -1) >= x.value;
+      case 'final_below':
+        return Array.isArray(x.members) && x.members.includes(facts.member);
     }
     return false;
   };

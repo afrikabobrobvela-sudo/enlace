@@ -163,7 +163,7 @@ function attendancePreviewHtml(x) {
 // ---- Calificaciones de actividades ------------------------------------------------------------------------------
 
 // «Sección» solo como columna completa: «Tarea 1 (Sección 5BV)» es una actividad (12.30).
-const SUMMARY_HEADER = /promedio|calificaci[oó]n final|final calculada|total|porcentaje|asistencia|^secci[oó]n$|end-of-line|indicador|ajustad|^grupo$|^equipo$/i;
+const SUMMARY_HEADER = /^ordinario: |promedio|calificaci[oó]n final|final calculada|total|porcentaje|asistencia|^secci[oó]n$|end-of-line|indicador|ajustad|^grupo$|^equipo$/i;
 
 /** Título y puntos máximos de un encabezado (entiende el formato de Brightspace: «Tarea 1 Puntos Calificación <Numérico Máx. Puntos:10>»). */
 function gradeHeader(value) {

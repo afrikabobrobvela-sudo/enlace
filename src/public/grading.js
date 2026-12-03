@@ -304,6 +304,9 @@ function quizOwnScore(quiz, memberId) {
   return Math.max(...scores);
 }
 
+/** Exámenes ordinarios (12.117): no suman; cada uno tiene su columna junto a la calificación final. */
+const ordinaryQuizzes = () => records('quiz').filter((q) => q.data.grade?.ordinary);
+
 /** Evaluaciones que suman a la calificación (con categoría del curso). */
 const countedQuizzes = () => {
   const settings = gradingSettings();
@@ -394,11 +397,12 @@ function myGradesHtml() {
       const attempts = records('attempt').filter((a) => a.data.quiz === q.id && a.author === attemptKeyOf(member.id));
       const counted = counts.includes(q);
       const shown = attempts.map((a) => a.data.score).filter((x) => x !== null && x !== undefined);
-      const best = counted ? quizScore(q, member.id) : shown.length ? Math.max(...shown) : null;
+      const ordinary = Boolean(q.data.grade?.ordinary);
+      const best = counted || ordinary ? quizScore(q, member.id) : shown.length ? Math.max(...shown) : null;
       const original = q.data.grade?.replaces ? find(q.data.grade.replaces) : null;
       const note = [
         attempts.length ? `${attempts.length} ${attempts.length === 1 ? 'intento' : 'intentos'}` : '',
-        original ? `segunda oportunidad de «${original.data.title}»: cuenta la mejor de las dos` : counted ? `cuenta en ${(() => {
+        ordinary ? 'examen ordinario: aparte de la calificación final' : original ? `segunda oportunidad de «${original.data.title}»: cuenta la mejor de las dos` : counted ? `cuenta en ${(() => {
           const c = cats.find((x) => x.id === q.data.grade.category);
           return c ? categoryLabel(c, grading) : 'la calificación';
         })()} · ${QUIZ_POLICIES[q.data.grade.policy] || QUIZ_POLICIES.best}` : 'no cuenta en el promedio',
@@ -525,7 +529,7 @@ function newCategoryDraft(tasks) {
           { key: 'n2', name: 'Tareas', weight: 40, source: 'tasks', term: '', distribution: 'manual', dropLow: 0, dropHigh: 0 },
         ],
     tasks: Object.fromEntries(tasks.map((t) => [t.id, { category: t.data.category || '', points: t.data.points ?? 1 }])),
-    quizzes: Object.fromEntries(records('quiz').filter((q) => !q.data.grade?.replaces).map((q) => [q.id, { category: q.data.grade?.category || '', points: q.data.grade?.points ?? 10, policy: q.data.grade?.policy || 'best' }])),
+    quizzes: Object.fromEntries(records('quiz').filter((q) => !q.data.grade?.replaces && !q.data.grade?.ordinary).map((q) => [q.id, { category: q.data.grade?.category || '', points: q.data.grade?.points ?? 10, policy: q.data.grade?.policy || 'best' }])),
     forums: Object.fromEntries(records('forum').filter((f) => !graded.has(f.id)).map((f) => [f.id, { category: '', points: 1 }])),
   };
 }
@@ -626,7 +630,7 @@ function categoriesFormHtml(tasks) {
   const chosen = typeof selectedSections === 'function' ? selectedSections().filter((x) => x !== SECTION_NONE) : [];
   const inView = (r) => !chosen.length || !r.data.sections?.length || r.data.sections.some((x) => chosen.includes(x));
   tasks = tasks.filter(inView);
-  const quizList = records('quiz').filter((q) => inView(q) && !q.data.grade?.replaces);
+  const quizList = records('quiz').filter((q) => inView(q) && !q.data.grade?.replaces && !q.data.grade?.ordinary);
   const forumList = records('forum').filter((f) => draft.forums[f.id] && inView(f));
   const items =
     tasks.map((t) => itemRow('task', t.id, t.data.title, forumTask.get(t.id) ? 'Foro' : 'Actividad', draft.tasks[t.id] || { points: 1 })).join('') +

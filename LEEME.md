@@ -1,9 +1,18 @@
-# Enlace · versión 12.116
+# Enlace · versión 12.117
 
 Plataforma académica independiente para docentes y alumnos de cualquier academia (nació en una academia de Física), con interfaz inspirada en Brightspace.
 No es el código de D2L Brightspace ni una plataforma oficial de ninguna institución.
 
 Esta versión se despliega en **tu propia cuenta de Cloudflare** (Workers + D1 + R2, plan gratuito) y ya no depende de ChatGPT Sites.
+
+## Novedades de la versión 12.117 (examen ordinario para quienes reprobaron)
+
+- **Tipo de evaluación «Examen ordinario»** (en el editor, sección Calificación → «Tipo de evaluación»): no entra al promedio ni cambia la calificación final. Su calificación sale en una columna **«Ordinario»**, a lado de la «Calificación final» del libro, y en la exportación. Se puede corregir a mano en la casilla, como las demás.
+- **Condición de liberación «Calificación final menor que…»** (por ejemplo, 6): solo ven y pueden presentar la evaluación los alumnos que reprobaron.
+  - La calificación final se calcula en el navegador, igual que en el libro, así que al guardar la evaluación se anota la lista de alumnos que reprueban en ese momento. El editor te dice cuántos son.
+  - Si después cambias calificaciones, en la página de la evaluación aparece el aviso «Las calificaciones finales cambiaron…» con el botón **«Actualizar con las calificaciones de hoy»**.
+  - Al copiar el curso a otro periodo, la lista no sirve (son otros alumnos): actualízala en el curso nuevo.
+- Para un ordinario: crea la evaluación, elige «Examen ordinario» en «Tipo de evaluación», agrega la condición «Calificación final menor que…» con 6 y guarda.
 
 ## Novedades de la versión 12.116 (entregas después de una calificación capturada)
 
