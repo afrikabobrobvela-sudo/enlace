@@ -206,5 +206,26 @@ await call('ana', '/api/course?id=' + c);
 assert(store.counter.queries <= 14, `consultas: ${store.counter.queries}`);
 checks++;
 
+// ---- 12.117: «calificación final menor que…» (lista que manda el editor) y examen ordinario ----
+{
+  const memberId = async (name) => (await call('docente', '/api/course?id=' + c)).members.find((m) => m.name === name).id;
+  const anaId = await memberId('ana');
+  await record('quiz', { title: 'x', questions: [{ type: 'truefalse', text: '¿Sí?', correct: true }], conditions: cond([{ type: 'final_below', value: 11, members: [] }]) }, 400);
+  const ordinario = await record('quiz', {
+    title: 'Ordinario',
+    questions: [{ type: 'truefalse', text: '¿Sí?', correct: true }],
+    grade: { ordinary: true, policy: 'best', category: 'ignorada' },
+    conditions: cond([{ type: 'final_below', value: 6, members: [anaId, 'otro-curso'], at: '2026-12-01T10:00:00Z' }]),
+  });
+  assert.deepEqual(ordinario.data.grade, { ordinary: true, policy: 'best' });
+  assert.deepEqual(ordinario.data.conditions.items[0].members, [anaId], 'Solo quedan alumnos del curso');
+  assert.equal(ordinario.data.conditions.items[0].target, '');
+  assert.ok((await ids('ana')).has(ordinario.id), 'Ana (reprobada) ve el ordinario');
+  assert.ok(!(await ids('luis')).has(ordinario.id), 'Luis (aprobado) no lo ve');
+  await call('luis', '/api/attempt/start', { course: c, quiz: ordinario.id }, 403);
+  await call('ana', '/api/attempt/start', { course: c, quiz: ordinario.id });
+  checks += 5;
+}
+
 assert.deepEqual(store.raw().prepare('PRAGMA foreign_key_check').all(), []);
 console.log(`PASS: ${checks} verificaciones de condiciones de liberación — unidades, materiales, foros, evaluaciones y actividades que aparecen al cumplir (todas o cualquiera), por alumno y por todas las vías, y copia de curso.`);

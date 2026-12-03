@@ -10,10 +10,31 @@ const CONDITION_LABELS = {
   task_grade: 'Sacó al menos … en la actividad',
   quiz_done: 'Contestó la evaluación',
   quiz_score: 'Sacó al menos … en la evaluación',
+  final_below: 'Su calificación final es menor que …',
 };
-const CONDITION_TARGET = { material_done: 'material', material_opened: 'material', task_submitted: 'task', task_grade: 'task', quiz_done: 'quiz', quiz_score: 'quiz' };
-const CONDITION_VALUE = ['task_grade', 'quiz_score'];
-const CONDITION_OPTION = { task_grade: 'Calificación mínima en la actividad', quiz_score: 'Calificación mínima en la evaluación' };
+const CONDITION_TARGET = { material_done: 'material', material_opened: 'material', task_submitted: 'task', task_grade: 'task', quiz_done: 'quiz', quiz_score: 'quiz', final_below: null };
+const CONDITION_VALUE = ['task_grade', 'quiz_score', 'final_below'];
+const CONDITION_OPTION = {
+  task_grade: 'Calificación mínima en la actividad',
+  quiz_score: 'Calificación mínima en la evaluación',
+  final_below: 'Calificación final menor que… (reprobados, para el ordinario)',
+};
+
+/* 12.117: «calificación final menor que…». La final se calcula aquí (como en el libro), así que al guardar se anota
+ * la lista de alumnos que la cumplen (`members`, con la fecha `at`); el servidor solo revisa la pertenencia. Si las
+ * calificaciones cambian después, la página de la evaluación ofrece actualizar la lista. */
+function finalGradeOf(memberId) {
+  if (typeof studentGrade !== 'function' || typeof courseFinalGrade !== 'function') return null;
+  return courseFinalGrade(studentGrade(memberId, { final: true }), gradingSettings().final)?.value ?? null;
+}
+function failingMembers(below) {
+  return (current?.members || []).filter((m) => m.role === 'student').filter((m) => {
+    const value = finalGradeOf(m.id);
+    return value !== null && value < below;
+  }).map((m) => m.id);
+}
+const finalConditionItem = (value) => ({ type: 'final_below', target: '', value, members: failingMembers(value), at: new Date().toISOString() });
+const sameMembers = (a = [], b = []) => a.length === b.length && [...a].sort().join() === [...b].sort().join();
 
 function conditionTargets(type, selfId) {
   return records(CONDITION_TARGET[type])
@@ -23,6 +44,17 @@ function conditionTargets(type, selfId) {
 
 function conditionRowHtml(item, selfId) {
   const type = item.type || 'material_done';
+  if (type === 'final_below') {
+    const value = item.value ?? gradingSettings().final.passing ?? 6;
+    const count = failingMembers(value).length;
+    return `<div class="cond-row">
+    <select data-cond-type aria-label="Condición">${Object.entries(CONDITION_LABELS)
+      .map(([k, v]) => `<option value="${k}" ${k === type ? 'selected' : ''}>${esc(CONDITION_OPTION[k] || v)}</option>`)
+      .join('')}</select>
+    <label class="cond-value">menor que<input data-cond-value type="number" min="0.1" max="10" step="0.1" value="${esc(value)}" aria-label="Calificación final (0 a 10)"></label>
+    <button type="button" class="danger-link" data-cond-remove aria-label="Quitar condición">×</button>
+    <small class="muted cond-final-note">Con las calificaciones de hoy: ${count} ${count === 1 ? 'alumno' : 'alumnos'}. La lista se guarda al guardar; si las calificaciones cambian, actualízala desde la página de la evaluación.</small></div>`;
+  }
   const targets = conditionTargets(type, selfId);
   return `<div class="cond-row">
     <select data-cond-type aria-label="Condición">${Object.entries(CONDITION_LABELS)
@@ -51,12 +83,13 @@ function readConditions(root = document.querySelector('#modal[open] [data-condit
   if (!root) return undefined;
   const items = [...root.querySelectorAll('.cond-row')].map((row) => {
     const type = row.querySelector('[data-cond-type]').value;
+    if (type === 'final_below') return finalConditionItem(Number(row.querySelector('[data-cond-value]')?.value || 6));
     const item = { type, target: row.querySelector('[data-cond-target]').value };
     if (CONDITION_VALUE.includes(type)) item.value = Number(row.querySelector('[data-cond-value]')?.value || 0);
     return item;
   });
   if (!items.length) return null;
-  if (items.some((x) => !x.target)) throw new Error('Elige el elemento de cada condición de liberación (o quítala).');
+  if (items.some((x) => !x.target && x.type !== 'final_below')) throw new Error('Elige el elemento de cada condición de liberación (o quítala).');
   return { mode: root.querySelector('[data-cond-mode]').value === 'any' ? 'any' : 'all', items };
 }
 
@@ -65,6 +98,7 @@ function conditionsSummary(r) {
   const c = r?.data?.conditions;
   if (!c?.items?.length) return '';
   const parts = c.items.map((x) => {
+    if (x.type === 'final_below') return conditionItemText(x);
     const title = find(x.target)?.data.title;
     const name = title ? `«${title}»` : '(elemento eliminado)';
     return `${CONDITION_VALUE.includes(x.type) ? CONDITION_LABELS[x.type].replace('…', String(x.value)) : CONDITION_LABELS[x.type]} ${name}`;
@@ -75,7 +109,7 @@ function conditionsSummary(r) {
 /** Etiqueta «Con condiciones» (solo quien enseña), con el detalle al pasar el cursor. */
 function conditionsTag(r) {
   if (!teaches() || !r?.data?.conditions?.items?.length) return '';
-  const broken = r.data.conditions.items.some((x) => !find(x.target));
+  const broken = r.data.conditions.items.some((x) => x.type !== 'final_below' && !find(x.target));
   return ` <span class="role-pill conditions-pill ${broken ? 'is-broken' : ''}" title="${esc(conditionsSummary(r))}">${broken ? '⚠ Condición rota' : '🔒 Con condiciones'}</span>`;
 }
 
@@ -107,7 +141,7 @@ document.addEventListener('change', (e) => {
  * calificación publicada que capturó quien enseña cuenta como entrega. */
 
 function conditionFactsFor(member) {
-  const facts = { opened: new Set(), completed: new Set(), submitted: new Set(), grades: new Map(), scores: new Map() };
+  const facts = { member: member.id, opened: new Set(), completed: new Set(), submitted: new Set(), grades: new Map(), scores: new Map() };
   for (const p of current?.progress || []) {
     if (p.member !== member.id) continue;
     if (p.opened_at) facts.opened.add(p.record);
@@ -139,11 +173,17 @@ function conditionItemMet(x, facts) {
       return facts.scores.has(x.target);
     case 'quiz_score':
       return (facts.scores.get(x.target) ?? -1) >= x.value;
+    case 'final_below':
+      return Array.isArray(x.members) && x.members.includes(facts.member);
   }
   return false;
 }
 
 function conditionItemText(x) {
+  if (x.type === 'final_below') {
+    const when = x.at ? new Date(x.at).toLocaleDateString('es-MX', { day: 'numeric', month: 'short' }) : '';
+    return `Su calificación final es menor que ${x.value}${when ? ` (lista del ${when}: ${x.members?.length ?? 0})` : ''}`;
+  }
   const title = find(x.target)?.data.title;
   return `${CONDITION_VALUE.includes(x.type) ? CONDITION_LABELS[x.type].replace('…', String(x.value)) : CONDITION_LABELS[x.type]} ${title ? `«${title}»` : '(elemento eliminado)'}`;
 }
@@ -165,11 +205,40 @@ function conditionsStatusHtml(r) {
   const okRows = rows.filter((x) => x.ok);
   const studentItem = (x) => `<li><b>${esc(x.m.name)}</b>${x.ok ? '' : `<span class="table-subtext">Le falta: ${esc(x.missing.map(conditionItemText).join(c.mode === 'any' ? ' (o) ' : '; '))}</span>`}</li>`;
   const kind = r.kind === 'quiz' ? 'presentar' : 'verlo';
+  // 12.117: la lista de reprobados se fijó al guardar; si hoy no coincide con el libro, se ofrece actualizarla.
+  const stale = c.items.some((x) => x.type === 'final_below' && !sameMembers(x.members, failingMembers(x.value)));
+  const refresh = c.items.some((x) => x.type === 'final_below')
+    ? `<p class="${stale ? 'cond-status-alert' : 'muted'}">${stale ? 'Las calificaciones finales cambiaron desde que se guardó la lista de reprobados.' : 'La lista de reprobados coincide con el libro.'} <button type="button" class="text-btn" data-cond-refresh="${esc(r.id)}">Actualizar con las calificaciones de hoy</button></p>`
+    : '';
   return `<details class="cond-status ${blocked.length ? 'has-blocked' : ''}" ${blocked.length ? 'open' : ''}>
     <summary><span>Condiciones para ${kind}</span> <b>${okRows.length} de ${rows.length}</b> ${rows.length === 1 ? 'alumno las cumple' : 'alumnos las cumplen'}${blocked.length ? ` · <span class="cond-status-alert">${blocked.length} sin acceso</span>` : ''}</summary>
-    <ul class="cond-status-rules">${c.items.map((x) => `<li>${esc(conditionItemText(x))}</li>`).join('')}</ul>
+    <ul class="cond-status-rules">${c.items.map((x) => `<li>${esc(conditionItemText(x))}</li>`).join('')}</ul>${refresh}
     <p class="muted">${c.mode === 'any' ? 'Basta con cumplir una.' : 'Debe cumplir todas.'} Quien no las cumple no ve ${r.kind === 'quiz' ? 'la evaluación' : 'el elemento'}. Si un alumno entregó en papel o no tiene teléfono, captura y <b>publica</b> su calificación en esa actividad: cuenta como entregada.</p>
     ${blocked.length ? `<h3>No las cumplen (${blocked.length})</h3><ul class="cond-status-list">${blocked.map(studentItem).join('')}</ul>` : '<p class="real-status">Todos los alumnos cumplen las condiciones.</p>'}
     ${okRows.length && blocked.length ? `<details class="cond-status-ok"><summary>Sí las cumplen (${okRows.length})</summary><ul class="cond-status-list">${okRows.map(studentItem).join('')}</ul></details>` : ''}
   </details>`;
 }
+
+/** Actualiza la lista de «calificación final menor que…» con el libro de hoy (12.117). */
+async function refreshFinalCondition(id) {
+  const r = find(id);
+  const c = r?.data?.conditions;
+  if (!c?.items?.length) return;
+  const items = c.items.map((x) => (x.type === 'final_below' ? finalConditionItem(x.value) : x));
+  const kind = r.kind === 'task' ? null : r.kind;
+  if (!kind) return toast('Actualiza la lista desde el editor de la actividad (Guardar).');
+  const saved = await request('/api/record', { course: current.course.id, kind, id: r.id, revision: r.revision, data: { ...r.data, conditions: { mode: c.mode, items } } });
+  const i = current.records.findIndex((x) => x.id === saved.id);
+  if (i >= 0) current.records[i] = saved;
+  toast(`Lista actualizada: ${items.find((x) => x.type === 'final_below').members.length} alumnos con calificación final menor que ${items.find((x) => x.type === 'final_below').value}.`);
+  render();
+}
+document.addEventListener('click', (e) => {
+  const button = e.target.closest?.('[data-cond-refresh]');
+  if (!button) return;
+  button.disabled = true;
+  refreshFinalCondition(button.dataset.condRefresh).catch((error) => {
+    button.disabled = false;
+    toast(error.status === 409 ? 'La evaluación cambió. Recarga la página.' : error.message);
+  });
+});

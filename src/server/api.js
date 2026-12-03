@@ -1470,6 +1470,9 @@ const routes = {
           if (original.chained) fail('Esa evaluación ya es una segunda oportunidad: elige la evaluación original.');
           if (original.hasSecond) fail('Esta evaluación ya tiene su propia segunda oportunidad; no puede ser a la vez segunda oportunidad de otra.');
           data.grade = { replaces: original.id };
+        } else if (input.grade?.ordinary) {
+          // 12.117: examen ordinario: no entra al promedio; sale en su propia columna junto a la calificación final.
+          data.grade = { ordinary: true, policy: ['best', 'last', 'average'].includes(input.grade.policy) ? input.grade.policy : 'best' };
         } else if (input.grade?.category) {
           const category = await one(db, "SELECT id FROM aula_grade_categories WHERE id=? AND course=? AND source='tasks'", String(input.grade.category), body.course);
           if (!category) fail('Elige una categoría de calificación del curso.');

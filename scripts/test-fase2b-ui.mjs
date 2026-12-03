@@ -244,6 +244,40 @@ check(page.includes('Promedio parcial por categorías'));
   })()`);
   check(r.withDrafts === r.base && r.published > r.base, 'El borrador y la actividad oculta no cuentan; al publicarse, sí (12.115)');
 }
+// 12.117: examen ordinario en su columna junto a la final y la condición «calificación final menor que…».
+{
+  const r = run(`(() => {
+    const before = current.records.length;
+    current.records.push(
+      { id: 'ord', kind: 'quiz', revision: 1, data: { title: 'Ordinario Física', visible: true, questions: [], grade: { ordinary: true, policy: 'best' } } },
+      { id: 'ordat', kind: 'attempt', author: 'u-sofia', revision: 1, data: { quiz: 'ord', attempt: 1, score: 7.5 } },
+    );
+    if (typeof indexed === 'function') try { indexed(true); } catch {}
+    const finalBefore = studentGrade('m-sofia', { final: true }).value;
+    renderGrades();
+    const html = $('#main').innerHTML;
+    const head = html.slice(html.indexOf('<thead>'), html.indexOf('</thead>'));
+    const out = {
+      counted: countedQuizzes().some((q) => q.id === 'ord'),
+      header: head.indexOf('Calificación final') < head.indexOf('>Ordinario<') && head.includes('Ordinario Física'),
+      cell: /data-ov-auto="7.5" data-ov-target="quiz" data-ov-ref="ord" data-ov-member="m-sofia"/.test(html),
+      finalSame: finalBefore,
+      failing: failingMembers(6),
+      sofiaFinal: finalGradeOf('m-sofia'),
+      item: finalConditionItem(6),
+      text: conditionItemText({ type: 'final_below', value: 6, members: ['a', 'b'], at: '2026-12-01T12:00:00Z' }),
+    };
+    current.records.splice(before);
+    if (typeof indexed === 'function') try { indexed(true); } catch {}
+    out.finalAfter = studentGrade('m-sofia', { final: true }).value;
+    renderGrades();
+    return JSON.parse(JSON.stringify(out));
+  })()`);
+  check(!r.counted && r.header && r.cell, 'El ordinario no suma y tiene su columna (editable) junto a la calificación final (12.117)');
+  check(r.finalSame === r.finalAfter, 'El ordinario no cambia la calificación final');
+  check(r.sofiaFinal < 6 && r.failing.includes('m-sofia') && r.item.type === 'final_below' && r.item.members.includes('m-sofia') && r.item.target === '', 'La condición guarda quiénes tienen final menor que 6');
+  check(r.text.startsWith('Su calificación final es menor que 6') && r.text.includes(': 2)'), 'Texto de la condición con la lista');
+}
 // 12.113: la casilla trae el cálculo dentro; dejarlo igual no crea una captura manual, cambiarlo sí.
 {
   const r = await run(`(async () => {
