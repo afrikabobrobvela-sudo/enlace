@@ -1,9 +1,19 @@
-# Enlace · versión 12.117
+# Enlace · versión 12.118
 
 Plataforma académica independiente para docentes y alumnos de cualquier academia (nació en una academia de Física), con interfaz inspirada en Brightspace.
 No es el código de D2L Brightspace ni una plataforma oficial de ninguna institución.
 
 Esta versión se despliega en **tu propia cuenta de Cloudflare** (Workers + D1 + R2, plan gratuito) y ya no depende de ChatGPT Sites.
+
+## Novedades de la versión 12.118 (la recuperación ya presentada sigue contando)
+
+- **Qué pasaba:** a algunos alumnos que mejoraron con la recuperación se les dejaba de contar esa calificación y les bajaba el promedio. Sus intentos nunca se borraron: estaban guardados, pero dejaban de contar porque el alumno ya no «veía» la evaluación. Pasaba cuando:
+  - la recuperación tenía la condición «Calificación final menor que…» y se usaba «Actualizar con las calificaciones de hoy»: quien mejoró ya no reprobaba, salía de la lista y perdía la evaluación;
+  - el examen o su recuperación se ocultaba, o el alumno dejaba de cumplir sus condiciones o su sección, después de presentarlo.
+- **Ahora:**
+  - Una evaluación que cuenta en la calificación y que el alumno ya presentó le sigue llegando y sigue contando: la ve con su resultado y el aviso «ya no está disponible para nuevos intentos». También cuenta en tu libro aunque esté oculta.
+  - Al actualizar la lista de reprobados, quien ya presentó la evaluación se queda en la lista.
+- Las calificaciones vuelven solas al publicar esta versión; no hay que hacer nada.
 
 ## Novedades de la versión 12.117 (examen ordinario para quienes reprobaron)
 
