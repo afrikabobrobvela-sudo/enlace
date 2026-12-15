@@ -841,6 +841,8 @@ function renderQuiz() {
   $('#main').innerHTML = `${head}${lastHtml}${history}${sebNotice}${
     sebNotice
       ? '' // fuera de Safe Exam Browser no hay botón para empezar (el servidor tampoco lo permitiría)
+      : q.data.retained
+      ? '<p class="real-status">Esta evaluación ya no está disponible para nuevos intentos. Tu calificación se conserva.</p>'
       : left > 0 && notYet
       ? `<p class="real-status">Esta evaluación se abre el <b>${esc(fmt(settings.opensAt))}</b>. Vuelve a esta página a esa hora.</p>`
       : left > 0 && closed

@@ -788,8 +788,15 @@ const routes = {
     // Para el alumno: visible, con su fecha de publicación cumplida, dirigido a su sección y con sus condiciones cumplidas.
     const now = nowIso();
     // Una evaluación «solo con acceso especial» existe para el alumno solo si tiene acceso (la vista general la muestra).
-    const visible = (r) =>
+    const available = (r) =>
       isPublished(r, now) && forSection(r.data.sections, mySection) && (mySection === null || !r.data.specialOnly || myAccess.has(r.id)) && unlocked(r);
+    // 12.118: una evaluación que cuenta en la calificación y que el alumno ya presentó le sigue llegando aunque ya no
+    // cumpla sus condiciones, la oculten o cambie de sección: si no, su intento (por ejemplo, una recuperación en la que
+    // mejoró) dejaba de contar. Llega marcada `retained` y ya no permite intentos nuevos (el servidor tampoco los acepta).
+    const attempted = new Set(teach ? [] : gradebook.filter((r) => r.kind === 'attempt').map((r) => r.data.quiz));
+    const counts = (r) => Boolean(r.data.grade?.category || r.data.grade?.replaces || r.data.grade?.ordinary);
+    const retained = (r) => r?.kind === 'quiz' && attempted.has(r.id) && counts(r) && !available(r);
+    const visible = (r) => available(r) || retained(r);
     const byId = new Map(rows.map((r) => [r.id, r]));
     // Las respuestas de un hilo eliminado no se muestran (vuelven si se restaura).
     const live = rows.filter((r) => r.kind !== 'post' || !r.data.parent || byId.has(r.data.parent));
@@ -806,9 +813,10 @@ const routes = {
             // El alumno nunca recibe respuestas correctas, fórmulas ni rangos de las variables.
             // Del modo examen tampoco recibe la contraseña ni la ubicación del salón.
             r.kind === 'quiz'
-              ? ((q) => ({ ...q, data: { ...q.data, questions: publicQuestions(q.data.questions), questionCount: questionCount(q.data), settings: publicSettings(q.data.settings) } }))(
-                  quizWithAccess(quizWithSectionDates(r, myDates.get(r.id)), myAccess.get(r.id)),
-                )
+              ? ((q) => ({
+                  ...q,
+                  data: { ...q.data, questions: publicQuestions(q.data.questions), questionCount: questionCount(q.data), settings: publicSettings(q.data.settings), ...(retained(r) ? { retained: true } : {}) },
+                }))(quizWithAccess(quizWithSectionDates(r, myDates.get(r.id)), myAccess.get(r.id)))
               : r,
           );
     const quizzesById = new Map(rows.filter((r) => r.kind === 'quiz').map((r) => [r.id, r]));

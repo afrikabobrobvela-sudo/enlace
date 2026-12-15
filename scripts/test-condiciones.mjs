@@ -224,6 +224,24 @@ checks++;
   assert.ok(!(await ids('luis')).has(ordinario.id), 'Luis (aprobado) no lo ve');
   await call('luis', '/api/attempt/start', { course: c, quiz: ordinario.id }, 403);
   await call('ana', '/api/attempt/start', { course: c, quiz: ordinario.id });
+  await call('ana', '/api/attempt', { course: c, quiz: ordinario.id, answers: { 0: 0 } }, 201);
+  checks += 5;
+  // 12.118: Ana mejoró y el docente actualizó la lista (ya no reprueba): la evaluación que ya presentó le sigue llegando,
+  // marcada `retained` y con su intento, para que su calificación siga contando; Luis sigue sin verla.
+  const course = async (user) => call(user, '/api/course?id=' + c);
+  const current = (await call('docente', '/api/course?id=' + c)).records.find((r) => r.id === ordinario.id);
+  await call('docente', '/api/record', { course: c, kind: 'quiz', id: ordinario.id, revision: current.revision, data: { ...current.data, conditions: cond([{ type: 'final_below', value: 6, members: [] }]) } });
+  let ana = await course('ana');
+  let kept = ana.records.find((r) => r.id === ordinario.id);
+  assert.equal(kept?.data.retained, true, 'La evaluación presentada sigue llegando aunque ya no cumpla la condición');
+  assert.equal(ana.records.filter((r) => r.kind === 'attempt' && r.data.quiz === ordinario.id && r.data.score === 10).length, 1, 'Con su intento');
+  assert.ok(!(await ids('luis')).has(ordinario.id));
+  await call('ana', '/api/attempt/start', { course: c, quiz: ordinario.id }, 403); // ya no admite intentos nuevos
+  // Aunque el docente la oculte.
+  const again = (await call('docente', '/api/course?id=' + c)).records.find((r) => r.id === ordinario.id);
+  await call('docente', '/api/record', { course: c, kind: 'quiz', id: ordinario.id, revision: again.revision, data: { ...again.data, visible: false } });
+  ana = await course('ana');
+  assert.equal(ana.records.find((r) => r.id === ordinario.id)?.data.retained, true, 'Oculta, la presentada sigue contando');
   checks += 5;
 }
 

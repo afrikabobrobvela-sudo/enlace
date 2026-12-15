@@ -321,7 +321,9 @@ function studentGrade(memberId, { final = false } = {}) {
   // evaluaciones visibles (y ya publicadas) y calificaciones publicadas; un borrador no cuenta hasta publicarse.
   const released = (r) => r.data.visible !== false && !(r.data.publishAt && Date.parse(r.data.publishAt) > Date.now());
   const tasks = records('task').filter((t) => released(t) && itemApplies(t, member));
-  const quizzes = countedQuizzes().filter((q) => released(q) && itemApplies(q, member));
+  // 12.118: las evaluaciones cuentan aunque estén ocultas: sin intento no suman, y el alumno recibe las que presentó
+  // aunque ya no estén disponibles (`retained`), así que tu libro y su vista coinciden.
+  const quizzes = countedQuizzes().filter((q) => (q.data.retained || itemApplies(q, member)));
   const publishedGrade = (task) => {
     const s = gradeOf(memberId, task.id);
     return s && s.data.published !== false ? s.data.grade ?? null : null;

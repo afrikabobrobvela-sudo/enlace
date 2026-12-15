@@ -278,6 +278,31 @@ check(page.includes('Promedio parcial por categorías'));
   check(r.sofiaFinal < 6 && r.failing.includes('m-sofia') && r.item.type === 'final_below' && r.item.members.includes('m-sofia') && r.item.target === '', 'La condición guarda quiénes tienen final menor que 6');
   check(r.text.startsWith('Su calificación final es menor que 6') && r.text.includes(': 2)'), 'Texto de la condición con la lista');
 }
+// 12.118: una recuperación ya presentada sigue contando aunque se oculte o el alumno salga de la lista de reprobados.
+{
+  const r = run(`(() => {
+    const before = current.records.length;
+    current.records.push(
+      { id: 'p2', kind: 'quiz', revision: 1, data: { title: 'Examen parcial 2', visible: true, questions: [], grade: { category: 'E', points: 10, policy: 'best' } } },
+      { id: 'rec', kind: 'quiz', revision: 1, data: { title: 'Recuperación', visible: true, questions: [], grade: { replaces: 'p2' } } },
+      { id: 'a1', kind: 'attempt', author: 'u-sofia', revision: 1, data: { quiz: 'p2', attempt: 1, score: 3 } },
+      { id: 'a2', kind: 'attempt', author: 'u-sofia', revision: 1, data: { quiz: 'rec', attempt: 1, score: 9 } },
+    );
+    if (typeof indexed === 'function') try { indexed(true); } catch {}
+    const cat = () => studentGrade('m-sofia').categories.find((c) => c.id === 'E').value;
+    const visibleBoth = cat();
+    current.records.find((x) => x.id === 'rec').data.visible = false;
+    const recHidden = cat();
+    current.records.find((x) => x.id === 'p2').data.visible = false;
+    const bothHidden = cat();
+    const kept = finalListFor(6, 'rec', ['m-sofia', 'm-nadie']);
+    current.records.splice(before);
+    if (typeof indexed === 'function') try { indexed(true); } catch {}
+    return { visibleBoth, recHidden, bothHidden, kept, alone: cat() };
+  })()`);
+  check(r.visibleBoth === r.recHidden && r.recHidden === r.bothHidden && r.visibleBoth > r.alone, 'Ocultar el examen o su recuperación no quita la mejor calificación (12.118)');
+  check(r.kept.includes('m-sofia') && !r.kept.includes('m-nadie'), 'Quien ya presentó no sale de la lista de reprobados al actualizarla (12.118)');
+}
 // 12.113: la casilla trae el cálculo dentro; dejarlo igual no crea una captura manual, cambiarlo sí.
 {
   const r = await run(`(async () => {

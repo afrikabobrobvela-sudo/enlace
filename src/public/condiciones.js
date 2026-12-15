@@ -33,7 +33,21 @@ function failingMembers(below) {
     return value !== null && value < below;
   }).map((m) => m.id);
 }
-const finalConditionItem = (value) => ({ type: 'final_below', target: '', value, members: failingMembers(value), at: new Date().toISOString() });
+/** ¿Ya presentó la evaluación (o entregó la actividad) `id`? Quien ya lo hizo no sale de la lista (12.118). */
+function alreadyTook(id, memberId) {
+  if (!id) return false;
+  const m = current?.members.find((x) => x.id === memberId);
+  const author = m ? m.user_id || `demo:${m.id}` : null;
+  return (current?.records || []).some(
+    (r) => (r.kind === 'attempt' && r.data.quiz === id && r.author === author) || (r.kind === 'submission' && r.data.task === id && r.data.member === memberId && r.data.submitted),
+  );
+}
+/** La lista de «calificación final menor que…»: quienes reprueban hoy y, de la lista anterior, quienes ya la presentaron
+ * (al mejorar con la recuperación su final sube; si salieran de la lista, dejaría de contarles lo que sacaron). */
+function finalListFor(value, id = '', before = []) {
+  return [...new Set([...failingMembers(value), ...before.filter((m) => alreadyTook(id, m))])];
+}
+const finalConditionItem = (value, id = '', before = []) => ({ type: 'final_below', target: '', value, members: finalListFor(value, id, before), at: new Date().toISOString() });
 const sameMembers = (a = [], b = []) => a.length === b.length && [...a].sort().join() === [...b].sort().join();
 
 function conditionTargets(type, selfId) {
@@ -83,7 +97,11 @@ function readConditions(root = document.querySelector('#modal[open] [data-condit
   if (!root) return undefined;
   const items = [...root.querySelectorAll('.cond-row')].map((row) => {
     const type = row.querySelector('[data-cond-type]').value;
-    if (type === 'final_below') return finalConditionItem(Number(row.querySelector('[data-cond-value]')?.value || 6));
+    if (type === 'final_below') {
+      const self = root.dataset.self || '';
+      const before = (find(self)?.data.conditions?.items || []).find((x) => x.type === 'final_below')?.members || [];
+      return finalConditionItem(Number(row.querySelector('[data-cond-value]')?.value || 6), self, before);
+    }
     const item = { type, target: row.querySelector('[data-cond-target]').value };
     if (CONDITION_VALUE.includes(type)) item.value = Number(row.querySelector('[data-cond-value]')?.value || 0);
     return item;
@@ -206,7 +224,7 @@ function conditionsStatusHtml(r) {
   const studentItem = (x) => `<li><b>${esc(x.m.name)}</b>${x.ok ? '' : `<span class="table-subtext">Le falta: ${esc(x.missing.map(conditionItemText).join(c.mode === 'any' ? ' (o) ' : '; '))}</span>`}</li>`;
   const kind = r.kind === 'quiz' ? 'presentar' : 'verlo';
   // 12.117: la lista de reprobados se fijó al guardar; si hoy no coincide con el libro, se ofrece actualizarla.
-  const stale = c.items.some((x) => x.type === 'final_below' && !sameMembers(x.members, failingMembers(x.value)));
+  const stale = c.items.some((x) => x.type === 'final_below' && !sameMembers(x.members, finalListFor(x.value, r.id, x.members)));
   const refresh = c.items.some((x) => x.type === 'final_below')
     ? `<p class="${stale ? 'cond-status-alert' : 'muted'}">${stale ? 'Las calificaciones finales cambiaron desde que se guardó la lista de reprobados.' : 'La lista de reprobados coincide con el libro.'} <button type="button" class="text-btn" data-cond-refresh="${esc(r.id)}">Actualizar con las calificaciones de hoy</button></p>`
     : '';
@@ -224,7 +242,7 @@ async function refreshFinalCondition(id) {
   const r = find(id);
   const c = r?.data?.conditions;
   if (!c?.items?.length) return;
-  const items = c.items.map((x) => (x.type === 'final_below' ? finalConditionItem(x.value) : x));
+  const items = c.items.map((x) => (x.type === 'final_below' ? finalConditionItem(x.value, r.id, x.members) : x));
   const kind = r.kind === 'task' ? null : r.kind;
   if (!kind) return toast('Actualiza la lista desde el editor de la actividad (Guardar).');
   const saved = await request('/api/record', { course: current.course.id, kind, id: r.id, revision: r.revision, data: { ...r.data, conditions: { mode: c.mode, items } } });
