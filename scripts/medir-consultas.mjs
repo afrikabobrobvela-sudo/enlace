@@ -15,6 +15,9 @@ import { api } from '../src/server/api.js';
 import { completeLogin, sessionCookieForTests } from '../src/server/auth.js';
 import { demoCourse } from '../src/server/demo.js';
 import { runDigest } from '../src/server/digest.js';
+import { fillAbsences } from '../src/server/attendance.js';
+import { checkErrorAlert } from '../src/server/errores.js';
+import { runPush } from '../src/server/push.js';
 import { memoryBucket } from './lib/d1-sqlite.mjs';
 
 const LIMITE = process.argv.includes('--limite');
@@ -285,6 +288,17 @@ medidas.ruta = 'cron runDigest';
 const antesResumen = medidas.lectura;
 await runDigest(DB, env, new Date());
 medidas.rutas.set('día|cron runDigest', { veces: 1, leidas: medidas.lectura - antesResumen, maximo: medidas.lectura - antesResumen });
+// La tarea de cada 5 minutos (faltas, notificaciones y alerta de errores) corre 288 veces al día: se mide una vuelta
+// y se multiplica (12.119; antes no se medía y podía, sola, gastar buena parte del límite diario).
+medidas.ruta = 'cron cada 5 min';
+const antesCron = medidas.lectura;
+await fillAbsences(DB, null);
+await runPush({ ...env, PUSH_FETCH: async () => new Response(null, { status: 201 }) }, new Date());
+await checkErrorAlert(DB, env);
+const vueltaCron = medidas.lectura - antesCron;
+medidas.lectura += vueltaCron * 287;
+medidas.rutas.set('día|cron cada 5 min (×288)', { veces: 288, leidas: vueltaCron * 288, maximo: vueltaCron });
+if (process.env.MEDIR_CRON) for (const [sql, q] of medidas.sql) if (q.rutas.has('cron cada 5 min')) console.log('CRON', q.leidas, sql.slice(0, 300));
 const lecturaDia = medidas.lectura - inicioDia;
 console.error = silencio;
 
@@ -313,6 +327,8 @@ await proxy.dispose();
 if (LIMITE) {
   assert(lecturaExamen <= TOPE_EXAMEN, `El examen leyó ${f(lecturaExamen)} filas (tope ${f(TOPE_EXAMEN)})`);
   assert(lecturaDia <= TOPE_DIA, `El día normal leyó ${f(lecturaDia)} filas (tope ${f(TOPE_DIA)})`);
+  // 12.119: la tarea de cada 5 minutos no debe recorrer tablas completas (288 vueltas al día).
+  assert(vueltaCron <= 200, `La tarea de cada 5 minutos leyó ${f(vueltaCron)} filas por vuelta (tope 200)`);
   // Por llamada: cualquier solicitud (también el libro completo del docente y su monitor); el resumen diario es uno
   // solo para toda la plataforma y se mide en el total del día.
   for (const [k, r] of medidas.rutas) if (!k.includes('cron')) assert(r.maximo <= TOPE_POR_LLAMADA, `${k}: una llamada leyó ${f(r.maximo)} filas`);

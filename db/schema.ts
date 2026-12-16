@@ -541,6 +541,8 @@ export const classSessions = sqliteTable(
   (t) => [
     uniqueIndex('aula_sessions_course_date_time_section').on(t.course, t.date, t.startTime, t.section),
     uniqueIndex('aula_sessions_checkin_code').on(t.checkinCode).where(sql`checkin_code IS NOT NULL`),
+    // 12.119: pases de lista por completar (tarea de cada 5 minutos).
+    index('aula_sessions_open_checkin').on(t.checkinUntil).where(sql`checkin_secret IS NOT NULL`),
     check('aula_sessions_late_check', sql`checkin_late_minutes BETWEEN 0 AND 240`),
     check('aula_sessions_date_check', sql`date GLOB '[0-9][0-9][0-9][0-9]-[0-1][0-9]-[0-3][0-9]'`),
     check('aula_sessions_time_check', sql`start_time = '' OR start_time GLOB '[0-2][0-9]:[0-5][0-9]'`),

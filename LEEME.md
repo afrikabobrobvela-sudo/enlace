@@ -1,9 +1,18 @@
-# Enlace · versión 12.118
+# Enlace · versión 12.119
 
 Plataforma académica independiente para docentes y alumnos de cualquier academia (nació en una academia de Física), con interfaz inspirada en Brightspace.
 No es el código de D2L Brightspace ni una plataforma oficial de ninguna institución.
 
 Esta versión se despliega en **tu propia cuenta de Cloudflare** (Workers + D1 + R2, plan gratuito) y ya no depende de ChatGPT Sites.
+
+## Novedades de la versión 12.119 (límite diario de lecturas de D1)
+
+- **Qué pasó:** Cloudflare avisó «D1 row read requests are temporarily blocked»: se pasó el límite gratuito de 5,000,000 de filas leídas por día. Los datos no se tocan, pero hasta el reinicio (00:00 UTC = 18:00 de la Ciudad de México) la base no responde.
+- **Causa principal:** la tarea automática que corre cada 5 minutos (completa los pases de lista vencidos y envía notificaciones) revisaba **todas las clases de todos los cursos**, con tres consultas, 288 veces al día. Con miles de clases eso sumaba millones de filas al día.
+- **Corrección:** la migración `0050_pases_pendientes.sql` **solo agrega un índice**, sin tocar datos, y las consultas lo usan. Además, primero se pregunta si hay algún pase de lista pendiente, y casi siempre no hay. En la medición bajó de unas 2,000 filas por vuelta a 13.
+- `scripts/medir-consultas.mjs` ahora mide esta tarea y falla si pasa de 200 filas por vuelta.
+- **Al publicar:** el flujo de publicación hace un respaldo de la base, que también lee filas. Apruébalo **después** del reinicio del límite (18:00 de la Ciudad de México); antes fallaría.
+- Si vuelve a pasar, en Cloudflare → D1 → la base → «Metrics/Queries» se ven las consultas que más leen.
 
 ## Novedades de la versión 12.118 (la recuperación ya presentada sigue contando)
 
