@@ -151,9 +151,18 @@ async function reconcileLocationFlags(db, session, userId) {
 const ABSENCE_NOTICE = `m.user_id, 'Inasistencia registrada' AS title, c.name || ' · clase del ' || strftime('%d/%m/%Y', s.date) AS body,
   '/#c=' || c.id || '&s=attendance' AS url, 'inasistencia:' || s.id AS tag`;
 
-/** Registros por completar: el de la clase pedida (?3) o los vencidos (?2 = ahora) del curso ?1, o de todos los cursos activos. */
-const OPEN_EXPIRED = `s.checkin_secret IS NOT NULL AND (s.id=?3 OR (?3 IS NULL AND s.checkin_until<?2))
-  AND (s.course=?1 OR (?1 IS NULL AND s.course IN (SELECT id FROM aula_courses WHERE archived_at IS NULL)))`;
+/**
+ * Registros por completar (12.119): el de la clase pedida (?3), los vencidos (?2 = ahora) del curso ?1, o los vencidos
+ * de todos los cursos activos. Son tres formas distintas para que cada una use su índice: con un `OR` entre ellas,
+ * SQLite revisaba todas las clases de todos los cursos (cada 5 minutos, millones de filas al día).
+ */
+function openExpired(course, sessionId) {
+  if (sessionId) return 's.id=?3 AND s.course=?1 AND s.checkin_secret IS NOT NULL';
+  // `?3 IS NULL` / `?1 IS NULL` son siempre ciertas aquí: D1 exige usar los tres valores que se pasan.
+  if (course) return 's.course=?1 AND s.checkin_secret IS NOT NULL AND s.checkin_until<?2 AND ?3 IS NULL';
+  // Índice parcial aula_sessions_open_checkin (migración 0050); el curso activo se revisa solo en las clases pendientes.
+  return "s.checkin_secret IS NOT NULL AND s.checkin_until<?2 AND ?1 IS NULL AND ?3 IS NULL AND EXISTS (SELECT 1 FROM aula_courses ac WHERE ac.id=s.course AND ac.archived_at IS NULL)";
+}
 
 /**
  * Al terminar un registro (cerrado por el docente o vencido), quien no se registró queda como falta. La marca de
@@ -161,9 +170,16 @@ const OPEN_EXPIRED = `s.checkin_secret IS NOT NULL AND (s.id=?3 OR (?3 IS NULL A
  * sola vez y no se tocan los registros que ya existen (los que el docente capturó a mano o los del propio registro).
  * Con `course` null (12.75, tarea programada cada 5 minutos) completa los registros vencidos de todos los cursos activos:
  * antes solo se completaban cuando alguien abría la asistencia del curso, y hasta entonces no llegaba ningún aviso.
+ * 12.119: primero se pregunta (con índice) si hay alguno; casi siempre no hay y no se corre nada más.
  */
 export async function fillAbsences(db, course, sessionId = null) {
   const now = nowIso();
+  const where = openExpired(course, sessionId);
+  const pending = await db
+    .prepare(`SELECT 1 AS x FROM aula_sessions s WHERE ${where} LIMIT 1`)
+    .bind(course, now, sessionId)
+    .first();
+  if (!pending) return null;
   const [pushed] = await db.batch([
     // Notificación (12.72) a quien queda con falta, antes de escribirla (mismas condiciones que el INSERT).
     db
@@ -171,7 +187,7 @@ export async function fillAbsences(db, course, sessionId = null) {
         pushSql(`SELECT DISTINCT ${ABSENCE_NOTICE}
          FROM aula_sessions s JOIN aula_courses c ON c.id=s.course
          JOIN aula_members m ON m.course=s.course AND m.role='student' AND m.user_id IS NOT NULL AND (s.section='' OR m.section=s.section)
-         WHERE ${OPEN_EXPIRED}
+         WHERE ${where}
            AND NOT EXISTS (SELECT 1 FROM aula_attendance x WHERE x.session=s.id AND x.member=m.id)`),
       )
       .bind(course, now, sessionId),
@@ -180,12 +196,12 @@ export async function fillAbsences(db, course, sessionId = null) {
         `INSERT INTO aula_attendance (session,member,status,note,updated_by,updated)
          SELECT s.id, m.id, 'absent', 'No se registró', 'sistema', ?2
          FROM aula_sessions s JOIN aula_members m ON m.course=s.course AND m.role='student' AND (s.section='' OR m.section=s.section)
-         WHERE ${OPEN_EXPIRED}
+         WHERE ${where}
          ON CONFLICT(session,member) DO NOTHING`,
       )
       .bind(course, now, sessionId),
     db
-      .prepare(`UPDATE aula_sessions AS s SET checkin_secret=NULL WHERE ${OPEN_EXPIRED}`)
+      .prepare(`UPDATE aula_sessions AS s SET checkin_secret=NULL WHERE ${where}`)
       .bind(course, now, sessionId),
   ]);
   return pushed;
